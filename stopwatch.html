@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>秒表</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    background: linear-gradient(135deg, #1e3c72, #2a5298);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding: 40px 20px;
+    color: #fff;
+  }
+  .container {
+    width: 100%;
+    max-width: 480px;
+    background: rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(10px);
+    border-radius: 20px;
+    padding: 30px 20px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+  }
+  h1 {
+    text-align: center;
+    font-size: 20px;
+    font-weight: 400;
+    letter-spacing: 4px;
+    margin-bottom: 20px;
+    opacity: 0.8;
+  }
+  .time {
+    text-align: center;
+    font-family: "SF Mono", "Menlo", monospace;
+    font-size: 64px;
+    font-weight: 300;
+    letter-spacing: 2px;
+    margin-bottom: 30px;
+    font-variant-numeric: tabular-nums;
+  }
+  .time .ms {
+    font-size: 28px;
+    opacity: 0.7;
+  }
+  .buttons {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+  button {
+    flex: 1;
+    padding: 14px 0;
+    font-size: 16px;
+    border: none;
+    border-radius: 30px;
+    cursor: pointer;
+    font-weight: 500;
+    letter-spacing: 2px;
+    transition: transform 0.1s, box-shadow 0.2s, background 0.2s;
+    color: #fff;
+  }
+  button:active:not(:disabled) { transform: scale(0.97); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-start { background: #27ae60; box-shadow: 0 4px 15px rgba(39, 174, 96, 0.4); }
+  .btn-start:hover:not(:disabled) { background: #2ecc71; }
+  .btn-pause { background: #f39c12; box-shadow: 0 4px 15px rgba(243, 156, 18, 0.4); }
+  .btn-pause:hover:not(:disabled) { background: #f5b041; }
+  .btn-reset { background: #c0392b; box-shadow: 0 4px 15px rgba(192, 57, 43, 0.4); }
+  .btn-reset:hover:not(:disabled) { background: #e74c3c; }
+  .btn-lap { background: #3498db; box-shadow: 0 4px 15px rgba(52, 152, 219, 0.4); }
+  .btn-lap:hover:not(:disabled) { background: #5dade2; }
+  .laps {
+    max-height: 220px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    border-top: 1px solid rgba(255, 255, 255, 0.2);
+    margin-top: 8px;
+  }
+  .lap-header, .lap-row {
+    display: grid;
+    grid-template-columns: 60px 1fr 1fr;
+    padding: 10px 8px;
+    font-family: "SF Mono", "Menlo", monospace;
+    font-size: 14px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    font-variant-numeric: tabular-nums;
+  }
+  .lap-header {
+    opacity: 0.6;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+  .lap-row .idx { opacity: 0.6; }
+  .lap-row.best { color: #2ecc71; }
+  .lap-row.worst { color: #e74c3c; }
+  .laps::-webkit-scrollbar { width: 6px; }
+  .laps::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.3); border-radius: 3px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>秒 表</h1>
+  <div class="time">
+    <span id="mainTime">00:00:00</span><span class="ms" id="msTime">.000</span>
+  </div>
+  <div class="buttons">
+    <button id="startBtn" class="btn-start">开始</button>
+    <button id="lapBtn" class="btn-lap" disabled>计圈</button>
+    <button id="resetBtn" class="btn-reset" disabled>重置</button>
+  </div>
+  <div class="laps" id="laps">
+    <div class="lap-header">
+      <span>圈数</span>
+      <span>圈时长</span>
+      <span>累计</span>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var totalTime = 0;
+  var segmentStart = 0;
+  var running = false;
+  var rafId = null;
+  var laps = [];
+
+  var mainTimeEl = document.getElementById('mainTime');
+  var msTimeEl = document.getElementById('msTime');
+  var startBtn = document.getElementById('startBtn');
+  var lapBtn = document.getElementById('lapBtn');
+  var resetBtn = document.getElementById('resetBtn');
+  var lapsEl = document.getElementById('laps');
+
+  function pad(n, len) {
+    len = len || 2;
+    var s = String(n);
+    while (s.length < len) s = '0' + s;
+    return s;
+  }
+
+  function formatTime(ms) {
+    var totalMs = Math.max(0, Math.floor(ms));
+    var hours = Math.floor(totalMs / 3600000);
+    var minutes = Math.floor((totalMs % 3600000) / 60000);
+    var seconds = Math.floor((totalMs % 60000) / 1000);
+    var millis = totalMs % 1000;
+    return {
+      main: pad(hours) + ':' + pad(minutes) + ':' + pad(seconds),
+      ms: '.' + pad(millis, 3)
+    };
+  }
+
+  function getCurrentTime() {
+    if (running) {
+      return totalTime + (performance.now() - segmentStart);
+    }
+    return totalTime;
+  }
+
+  function updateDisplay() {
+    var t = formatTime(getCurrentTime());
+    mainTimeEl.textContent = t.main;
+    msTimeEl.textContent = t.ms;
+  }
+
+  function tick() {
+    updateDisplay();
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function start() {
+    segmentStart = performance.now();
+    running = true;
+    startBtn.textContent = '暂停';
+    startBtn.classList.remove('btn-start');
+    startBtn.classList.add('btn-pause');
+    lapBtn.disabled = false;
+    resetBtn.disabled = false;
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function pause() {
+    totalTime += performance.now() - segmentStart;
+    running = false;
+    startBtn.textContent = '继续';
+    startBtn.classList.remove('btn-pause');
+    startBtn.classList.add('btn-start');
+    if (rafId) cancelAnimationFrame(rafId);
+    updateDisplay();
+  }
+
+  function reset() {
+    running = false;
+    totalTime = 0;
+    segmentStart = 0;
+    laps = [];
+    if (rafId) cancelAnimationFrame(rafId);
+    startBtn.textContent = '开始';
+    startBtn.classList.remove('btn-pause');
+    startBtn.classList.add('btn-start');
+    lapBtn.disabled = true;
+    resetBtn.disabled = true;
+    renderLaps();
+    updateDisplay();
+  }
+
+  function addLap() {
+    var current = getCurrentTime();
+    var lastTotal = laps.length ? laps[laps.length - 1].total : 0;
+    laps.push({
+      idx: laps.length + 1,
+      lap: current - lastTotal,
+      total: current
+    });
+    renderLaps();
+  }
+
+  function renderLaps() {
+    var header = '<div class="lap-header"><span>圈数</span><span>圈时长</span><span>累计</span></div>';
+    if (!laps.length) {
+      lapsEl.innerHTML = header;
+      return;
+    }
+    var bestIdx = 0, worstIdx = 0;
+    for (var i = 1; i < laps.length; i++) {
+      if (laps[i].lap < laps[bestIdx].lap) bestIdx = i;
+      if (laps[i].lap > laps[worstIdx].lap) worstIdx = i;
+    }
+    var html = header;
+    for (var j = 0; j < laps.length; j++) {
+      var lapT = formatTime(laps[j].lap);
+      var totT = formatTime(laps[j].total);
+      var cls = 'lap-row';
+      if (laps.length >= 2) {
+        if (j === bestIdx) cls += ' best';
+        else if (j === worstIdx) cls += ' worst';
+      }
+      html += '<div class="' + cls + '">'
+        + '<span class="idx">#' + pad(laps[j].idx) + '</span>'
+        + '<span>' + lapT.main + lapT.ms + '</span>'
+        + '<span>' + totT.main + totT.ms + '</span>'
+        + '</div>';
+    }
+    lapsEl.innerHTML = html;
+    lapsEl.scrollTop = lapsEl.scrollHeight;
+  }
+
+  startBtn.addEventListener('click', function () {
+    if (running) pause();
+    else start();
+  });
+  lapBtn.addEventListener('click', addLap);
+  resetBtn.addEventListener('click', reset);
+
+  updateDisplay();
+})();
+</script>
+</body>
+</html>
